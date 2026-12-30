@@ -25,7 +25,8 @@ O AWX é instalado em Kubernetes pelo **AWX Operator** (um k3s em uma VM resolve
 
 ## Alternativas mais leves
 
-- **[Semaphore UI](https://semaphoreui.com/)**: interface web simples, um binário ou container.
+- **[Semaphore UI](https://semaphoreui.com/)**: interface web simples, um binário ou container
+  (veja o [passo a passo](#semaphore-ui-na-prática) abaixo).
 - **CI/CD** (GitHub Actions, GitLab CI, Jenkins): para muitas equipes, o pipeline já é a
   "plataforma de automação" — com histórico, aprovações e segredos.
 - **`ansible-pull` + cron/systemd timer**: cada host baixa o repositório e se configura
@@ -34,6 +35,117 @@ O AWX é instalado em Kubernetes pelo **AWX Operator** (um k3s em uma VM resolve
 ```bash
 ansible-pull -U https://github.com/minha-org/config-estacoes.git local.yml
 ```
+
+## Semaphore UI na prática
+
+O Semaphore é bem mais leve que o AWX e cabe no laboratório. A edição *Community* é gratuita
+e de código aberto (licença MIT); recursos como LDAP e OIDC fazem parte dos
+[planos pagos](https://semaphoreui.com/pricing/). Aqui ele vai rodar na `ansible01` e
+executar o [projeto web]({{% relref "/playbooks/06-projeto-web" %}}).
+
+### Preparando
+
+Instale o Docker e crie uma chave SSH **exclusiva** para o Semaphore, que possa ser revogada
+sem afetar a sua:
+
+```bash
+sudo apt install -y docker.io docker-compose
+
+ssh-keygen -t ed25519 -f ~/.ssh/semaphore -N "" -C semaphore
+cd ~/ansible
+ansible all -b -m ansible.posix.authorized_key \
+  -a "user=ansible key='{{ lookup('file', '~/.ssh/semaphore.pub') }}'"
+```
+
+Declare as collections do projeto, para o Semaphore instalá-las antes de executar:
+
+```yaml
+# ~/ansible/collections/requirements.yml
+collections:
+  - name: ansible.posix
+  - name: community.general
+  - name: community.mysql
+```
+
+Em um diretório separado do projeto, guarde as chaves dos hosts e os segredos:
+
+```bash
+mkdir -p ~/semaphore && cd ~/semaphore
+ssh-keyscan -t ed25519 192.168.56.21 192.168.56.22 192.168.56.31 > known_hosts
+
+cat > .env <<EOF
+SEMAPHORE_ADMIN_PASSWORD=$(openssl rand -base64 18)
+SEMAPHORE_ACCESS_KEY_ENCRYPTION=$(head -c32 /dev/urandom | base64)
+EOF
+chmod 600 .env
+```
+
+{{% notice warning %}}
+A `SEMAPHORE_ACCESS_KEY_ENCRYPTION` criptografa as credenciais guardadas no Semaphore.
+Se ela for perdida, as credenciais não podem ser recuperadas. Não versione o `.env`.
+{{% /notice %}}
+
+### Subindo o container
+
+```yaml
+# ~/semaphore/compose.yaml
+services:
+  semaphore:
+    image: semaphoreui/semaphore:v2.20.23
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      SEMAPHORE_DB_DIALECT: sqlite
+      SEMAPHORE_DB_PATH: /var/lib/semaphore
+      SEMAPHORE_ADMIN: admin
+      SEMAPHORE_ADMIN_NAME: Admin
+      SEMAPHORE_ADMIN_EMAIL: admin@curso.lan
+      SEMAPHORE_ADMIN_PASSWORD: ${SEMAPHORE_ADMIN_PASSWORD}
+      SEMAPHORE_ACCESS_KEY_ENCRYPTION: ${SEMAPHORE_ACCESS_KEY_ENCRYPTION}
+      ANSIBLE_HOST_KEY_CHECKING: "True"
+    volumes:
+      - semaphore-data:/var/lib/semaphore
+      - ${PROJETO}:/projeto:ro
+      - ./known_hosts:/etc/ssh/ssh_known_hosts:ro
+
+volumes:
+  semaphore-data:
+```
+
+```bash
+echo "PROJETO=$HOME/ansible" >> .env
+sudo docker compose up -d
+grep ADMIN_PASSWORD .env        # senha do usuário admin
+```
+
+Acesse `http://192.168.56.10:3000`. No laboratório o acesso é por HTTP; em produção, coloque
+o Semaphore atrás de um proxy com TLS.
+
+### Configurando o projeto
+
+| Menu | Ação | Preenchimento |
+|---|---|---|
+| Seletor de projeto, no topo da barra lateral | **New Project** | *Project Name*: `curso` |
+| **Key Store** | **New Key** | *Type*: `SSH Key`; *Username*: `ansible`; *Private Key*: conteúdo de `~/.ssh/semaphore` |
+| **Key Store** | **New Key** | *Type*: `None` (para o repositório local) |
+| **Repositories** | **New Repository** | *URL or path*: `/projeto`; *Access Key*: a chave `None` |
+| **Inventory** | **New Inventory** | *Type*: `Static`; conteúdo do `inventory.ini`; *User Credentials*: a chave SSH |
+| **Variable Groups** | **New Variable Group** | Nome `vazio`, conteúdo `{}` |
+| **Task Templates** | **New Template** → **Ansible Playbook** | *Playbook*: `site.yml`; selecione o repositório, o inventário e o grupo de variáveis |
+
+Abra o *template*, clique em **Run** e acompanhe a aba de log até o `PLAY RECAP`.
+
+{{% notice tip "Git de verdade" %}}
+O caminho local é prático para o laboratório. Em uma equipe, aponte o repositório para o
+Git (`https://` ou `ssh://`), para que cada execução use o que foi revisado e *commitado*.
+{{% /notice %}}
+
+### Exercícios
+
+1. Execute o *template* duas vezes. A segunda termina com `changed=0`?
+2. Altere `mariadb_max_connections` e execute com *Dry Run* e *Diff* ligados. O que mudaria?
+3. Crie um agendamento diário e consulte o histórico de execuções.
 
 ## Execution environments
 

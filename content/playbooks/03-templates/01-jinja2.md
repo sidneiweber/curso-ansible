@@ -50,6 +50,7 @@ Filtros transformam valores com `|` e podem ser encadeados:
 | `regex_replace`, `regex_search` | `{{ 'v1.2' \| regex_replace('^v', '') }}` | `1.2` |
 | `password_hash` | `{{ senha \| password_hash('sha512') }}` | hash para `/etc/shadow` |
 | `b64encode`, `b64decode`, `hash('sha256')` | | codificação e hashes |
+| `community.general.json_query` | `{{ usuarios \| community.general.json_query('[?ativo].nome') }}` | consulta [JMESPath](https://jmespath.org/) |
 | `ansible.utils.ipaddr` | `{{ '192.168.56.0/24' \| ansible.utils.ipaddr('netmask') }}` | `255.255.255.0` |
 | `mandatory` | `{{ versao \| mandatory }}` | erro se indefinida |
 
@@ -58,6 +59,13 @@ Filtros transformam valores com `|` e podem ser encadeados:
 - ansible.builtin.debug:
     msg: "{{ usuarios | selectattr('ativo', 'equalto', true) | map(attribute='nome') | join(', ') }}"
 ```
+
+{{% notice note "json_query" %}}
+O `json_query` ajuda a extrair dados de estruturas aninhadas (respostas de API, por
+exemplo) e precisa da biblioteca Python `jmespath` no **control node** (com pipx:
+`pipx inject ansible jmespath`). Para casos simples, `selectattr` e `map` resolvem sem
+dependências.
+{{% /notice %}}
 
 ## Testes
 
