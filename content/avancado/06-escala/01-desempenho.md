@@ -24,6 +24,43 @@ Gathering Facts ---------------------------------------------------------- 4.02s
 ...
 ```
 
+## Histórico das execuções com ARA
+
+O `profile_tasks` mostra os tempos da execução atual e eles se perdem no terminal. O
+[ARA](https://ara.recordsansible.org/) é um *callback* que grava cada execução (plays,
+tarefas, hosts, resultados e duração) em um banco SQLite, para consultar e comparar depois.
+
+Na `ansible01`, instale o ARA no **mesmo ambiente virtual** do Ansible:
+
+```bash
+sudo apt install python3-venv      # se ainda não estiver instalado
+python3 -m venv ~/ara-venv
+source ~/ara-venv/bin/activate
+pip install ansible "ara[server]"
+
+# ativa o callback neste terminal
+export ANSIBLE_CALLBACK_PLUGINS="$(python3 -m ara.setup.callback_plugins)"
+
+ansible-playbook -i inventory.ini site.yml    # rode como de costume
+```
+
+Consulte pela linha de comando ou pela interface web:
+
+```bash
+ara playbook list
+ara task list
+ara-manage runserver 0.0.0.0:8000    # http://192.168.56.10:8000
+```
+
+Por padrão os dados ficam em `~/.ara/server/ansible.sqlite`. Para a interface aceitar
+acessos pelo IP da VM, antes do `runserver` defina
+`export ARA_ALLOWED_HOSTS="['192.168.56.10']"`.
+
+{{% notice warning %}}
+O ARA guarda parâmetros e resultados das tarefas, e a interface não pede senha por padrão.
+Use `no_log: true` nas tarefas com segredos e não exponha a porta fora do laboratório.
+{{% /notice %}}
+
 ## Ajustes de conexão
 
 ```ini
