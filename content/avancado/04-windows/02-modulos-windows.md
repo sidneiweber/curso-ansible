@@ -130,3 +130,34 @@ Para lógica mais complexa com idempotência real, existe o módulo
 
 Um mesmo playbook pode configurar Linux e Windows em plays separadas, ou usar
 `ansible_facts['os_family'] == 'Windows'` em condições.
+
+## Exercícios
+
+1. Grave o playbook abaixo como `regional.yml`, que configura o `win01` para o padrão
+   brasileiro, e execute-o.
+
+   ```yaml
+   - name: Fuso horário e região
+     hosts: windows
+     gather_facts: false
+
+     tasks:
+       - name: Define o fuso horário de Brasília
+         ansible.windows.win_timezone:
+           timezone: E. South America Standard Time
+
+       - name: Define o local (Brasil) e o formato de datas e números
+         ansible.windows.win_region:
+           location: "32"
+           format: pt-BR
+         register: regiao
+
+       - name: Reinicia se o Windows exigir
+         ansible.windows.win_reboot:
+         when: regiao.restart_required
+   ```
+
+2. Execute o playbook de novo. O `PLAY RECAP` deve mostrar `changed=0`. Se alguma tarefa
+   continuar como `changed`, ela não é idempotente: descubra por quê.
+3. Mude o fuso horário à mão no `win01` e rode com `--check`. Qual tarefa o Ansible diz
+   que mudaria?

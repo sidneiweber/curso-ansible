@@ -23,6 +23,78 @@ O **AWX** é o projeto de código aberto por trás do **Red Hat Ansible Automati
 
 O AWX é instalado em Kubernetes pelo **AWX Operator** (um k3s em uma VM resolve para laboratório).
 
+### Disparando um job pela API
+
+Tudo o que a interface faz também está na API, o que permite que um pipeline ou um sistema
+de chamados execute um *job template*.
+
+1. No AWX, abra **Users** → seu usuário → aba **Tokens** → **Add** e crie um token com
+   escopo **Write**. Ele é exibido **uma única vez**.
+2. No *job template*, marque **Prompt on launch** no campo **Variables**, se for enviar
+   variáveis.
+3. Anote o ID do template, que aparece na URL (`/templates/job_template/7/details`).
+
+```bash
+#!/usr/bin/env bash
+# disparar.sh: rode com "bash disparar.sh"
+set -eo pipefail
+
+AWX_URL=http://awx.curso.lan        # ajuste para o endereço do seu AWX
+read -rsp "Token: " AWX_TOKEN; echo
+
+# dispara o job template 7 e guarda o ID do job criado
+JOB=$(curl -sS --fail-with-body -X POST "$AWX_URL/api/v2/job_templates/7/launch/" \
+  -H "Authorization: Bearer $AWX_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"extra_vars": {"versao": "1.4.0"}}' | jq -r '.job')
+
+# espera terminar: successful, failed, error ou canceled
+while true; do
+  STATUS=$(curl -sS --fail-with-body "$AWX_URL/api/v2/jobs/$JOB/" \
+    -H "Authorization: Bearer $AWX_TOKEN" | jq -r '.status')
+  echo "job $JOB: $STATUS"
+  case $STATUS in
+    successful) break ;;
+    new|pending|waiting|running) sleep 5 ;;
+    *) exit 1 ;;
+  esac
+done
+
+# mostra a saída
+curl -sS "$AWX_URL/api/v2/jobs/$JOB/stdout/?format=txt" -H "Authorization: Bearer $AWX_TOKEN"
+```
+
+{{% notice warning %}}
+Sem o **Prompt on launch** (ou um *survey* com essas variáveis), o AWX **ignora** os
+`extra_vars` e executa o job assim mesmo. Confira o campo `ignored_fields` da resposta.
+{{% /notice %}}
+
+{{% notice info "Versão" %}}
+Os exemplos valem para o AWX **24.6.1** (AWX Operator 2.19.1). O código em desenvolvimento
+do AWX já não tem esses tokens, e o Ansible Automation Platform 2.5 ou mais novo usa outros
+endereços de API. Confira a documentação da sua versão.
+{{% /notice %}}
+
+### Workflows
+
+Um **workflow** encadeia *job templates* e decide o próximo passo pelo resultado do
+anterior. Exemplo de implantação com volta automática:
+
+```text
+Start ──▶ backup ──(On Success)──▶ deploy ──(On Failure)──▶ rollback
+```
+
+1. Crie os *job templates* `backup`, `deploy` e `rollback`.
+2. Em **Templates** → **Add** → **Add workflow template**, dê o nome `implantacao` e salve.
+3. No editor visual, clique em **Start** e escolha `backup`.
+4. No nó `backup`, adicione um nó `deploy` com a condição **On Success**.
+5. No nó `deploy`, adicione um nó `rollback` com a condição **On Failure**.
+6. Clique em **Save** e execute o workflow.
+
+A terceira condição, **Always**, serve para passos que rodam com qualquer resultado, como
+uma notificação. Um nó do tipo **Approval**, entre `backup` e `deploy`, pausa o workflow até
+alguém aprovar. Pela API, o disparo é em `/api/v2/workflow_job_templates/<id>/launch/`.
+
 ## Alternativas mais leves
 
 - **[Semaphore UI](https://semaphoreui.com/)**: interface web simples, um binário ou container
